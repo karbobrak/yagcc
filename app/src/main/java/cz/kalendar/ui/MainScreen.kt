@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SyncDisabled
+import cz.kalendar.data.CalendarInfo
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,6 +93,7 @@ fun MainScreen(
                 },
                 onToggleCalendar = vm::toggleCalendarVisibility,
                 onIncludeLocalChange = vm::setIncludeLocalAccounts,
+                onToggleGuard = vm::toggleSyncGuard,
                 onDiagnostics = {
                     scope.launch { drawerState.close() }
                     vm.openDiagnostics()
@@ -291,6 +294,7 @@ private fun AppDrawer(
     onViewMode: (ViewMode) -> Unit,
     onToggleCalendar: (Long) -> Unit,
     onIncludeLocalChange: (Boolean) -> Unit,
+    onToggleGuard: (CalendarInfo) -> Unit,
     onDiagnostics: () -> Unit,
 ) {
     ModalDrawerSheet {
@@ -328,11 +332,13 @@ private fun AppDrawer(
                 state.calendarsOfAccount.forEach { calendar ->
                     val color = calendar.color.toComposeColor()
                     val visible = calendar.id !in state.hiddenCalendarIds
+                    val guarded = calendar.syncKey in state.guardedCalendarKeys
+                    val notSyncing = !calendar.syncEvents || !calendar.visibleInSystem
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onToggleCalendar(calendar.id) }
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
@@ -340,13 +346,50 @@ private fun AppDrawer(
                             onCheckedChange = { onToggleCalendar(calendar.id) },
                             colors = CheckboxDefaults.colors(checkedColor = color, uncheckedColor = color),
                         )
-                        Text(
-                            text = calendar.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = calendar.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (notSyncing && calendar.canBeGuarded) {
+                                Text(
+                                    text = "Nestahuje se do telefonu",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (calendar.canBeGuarded) {
+                            IconButton(onClick = { onToggleGuard(calendar) }) {
+                                Icon(
+                                    imageVector = if (notSyncing && !guarded) Icons.Filled.SyncDisabled else Icons.Filled.Sync,
+                                    contentDescription = if (guarded) "Hlídání synchronizace zapnuto" else "Hlídat synchronizaci",
+                                    tint = when {
+                                        guarded -> MaterialTheme.colorScheme.primary
+                                        notSyncing -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                )
+                            }
+                        }
                     }
+                }
+                Text(
+                    text = "⟳ modře = aplikace každou hodinu hlídá, že se kalendář stahuje do telefonu, " +
+                        "a když mu synchronizaci něco vypne, znovu ji zapne.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+                )
+                state.lastGuardFix?.let { fix ->
+                    Text(
+                        text = "Poslední oprava: $fix",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 2.dp),
+                    )
                 }
             }
 

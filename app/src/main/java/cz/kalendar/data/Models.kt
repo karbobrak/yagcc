@@ -29,10 +29,23 @@ data class CalendarInfo(
     val accessLevel: Int,
     val ownerAccount: String?,
     val isPrimary: Boolean,
+    /** SYNC_EVENTS: stahuje se kalendář do telefonu. */
+    val syncEvents: Boolean = true,
+    /** VISIBLE v systémové databázi. */
+    val visibleInSystem: Boolean = true,
 ) {
     val isWritable: Boolean
         get() = accessLevel >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
+
+    /** Stálý klíč kalendáře (přežije znovupřidání účtu, kdy se mění _ID). */
+    val syncKey: String get() = calendarSyncKey(account, ownerAccount, id)
+
+    /** Hlídat synchronizaci má smysl jen u účtů, které se synchronizují se serverem. */
+    val canBeGuarded: Boolean get() = account.type != CalendarContract.ACCOUNT_TYPE_LOCAL
 }
+
+fun calendarSyncKey(account: CalendarAccount, ownerAccount: String?, id: Long): String =
+    "${account.type}|${account.name}|${ownerAccount ?: "#$id"}"
 
 /** Jeden výskyt události v čase (řádek CalendarContract.Instances). */
 data class EventInstance(

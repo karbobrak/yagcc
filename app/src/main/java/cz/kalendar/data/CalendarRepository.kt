@@ -79,6 +79,8 @@ class CalendarRepository(context: Context) {
                     accessLevel = c.int(Calendars.CALENDAR_ACCESS_LEVEL),
                     ownerAccount = c.string(Calendars.OWNER_ACCOUNT),
                     isPrimary = primaryIndex >= 0 && !c.isNull(primaryIndex) && c.getInt(primaryIndex) == 1,
+                    syncEvents = c.int(Calendars.SYNC_EVENTS) == 1,
+                    visibleInSystem = c.int(Calendars.VISIBLE) == 1,
                 )
             }
         }
@@ -250,6 +252,38 @@ class CalendarRepository(context: Context) {
         return true
     }
 
+    /**
+     * Hlídání synchronizace: hlídaným kalendářům, kterým někdo vypnul SYNC_EVENTS nebo VISIBLE,
+     * je znovu zapne a požádá o synchronizaci jejich účtů. Vrací názvy opravených kalendářů.
+     *
+     * Důvod: nové verze Google Kalendáře mají vlastní úložiště a přepínač „Synchronizace“
+     * se do systémové databáze nemusí propsat – ostatní aplikace pak události nevidí.
+     */
+    suspend fun enforceCalendarSync(guardedKeys: Set<String>): List<String> = withContext(Dispatchers.IO) {
+        if (guardedKeys.isEmpty()) return@withContext emptyList()
+        val broken = loadCalendars().filter {
+            it.canBeGuarded && it.syncKey in guardedKeys && (!it.syncEvents || !it.visibleInSystem)
+        }
+        broken.forEach { setCalendarSyncInternal(it.id, enabled = true) }
+        broken.map { it.account }.distinct().forEach { account ->
+            runCatching { requestSync(account) }
+        }
+        broken.map { "${it.displayName} (${it.account.name})" }
+    }
+
+    /** Zapne/vypne stahování kalendáře do telefonu (SYNC_EVENTS + VISIBLE). */
+    suspend fun setCalendarSync(calendarId: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        setCalendarSyncInternal(calendarId, enabled)
+    }
+
+    private fun setCalendarSyncInternal(calendarId: Long, enabled: Boolean) {
+        val values = ContentValues().apply {
+            put(Calendars.SYNC_EVENTS, if (enabled) 1 else 0)
+            put(Calendars.VISIBLE, if (enabled) 1 else 0)
+        }
+        resolver.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendarId), values, null, null)
+    }
+
     private fun loadReminders(eventId: Long): List<Int> {
         val result = ArrayList<Int>()
         resolver.query(
@@ -313,6 +347,8 @@ class CalendarRepository(context: Context) {
             Calendars.CALENDAR_COLOR,
             Calendars.CALENDAR_ACCESS_LEVEL,
             Calendars.OWNER_ACCOUNT,
+            Calendars.SYNC_EVENTS,
+            Calendars.VISIBLE,
         )
 
         private val INSTANCE_PROJECTION = arrayOf(

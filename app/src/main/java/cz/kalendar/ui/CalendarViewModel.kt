@@ -15,6 +15,7 @@ import cz.kalendar.data.EventDraft
 import cz.kalendar.data.EventInstance
 import cz.kalendar.data.HOUR_MS
 import cz.kalendar.data.SettingsRepository
+import cz.kalendar.data.SyncGuard
 import cz.kalendar.data.ViewMode
 import cz.kalendar.data.buildCalendarDiagnostics
 import cz.kalendar.data.parseRfcDurationMillis
@@ -68,6 +69,9 @@ data class CalendarUiState(
     val selectedDate: LocalDate,
     val includeLocalAccounts: Boolean,
     val loadedUntil: LocalDate?,
+    /** Klíče kalendářů s hlídanou synchronizací ([CalendarInfo.syncKey]). */
+    val guardedCalendarKeys: Set<String>,
+    val lastGuardFix: String?,
 )
 
 data class DetailState(
@@ -102,6 +106,8 @@ private data class InternalState(
     val includeLocal: Boolean = false,
     val viewMode: ViewMode = ViewMode.MONTH,
     val selectedDate: LocalDate = LocalDate.now(),
+    val guardedKeys: Set<String> = emptySet(),
+    val lastGuardFix: String? = null,
 )
 
 @OptIn(FlowPreview::class)
@@ -175,6 +181,57 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             }
         }
         reload(reloadCalendars = true)
+        runSyncGuard()
+    }
+
+    /** Kontrola hlídaných kalendářů při startu; opravu oznámí a stav převezme z DataStore. */
+    private fun runSyncGuard() {
+        viewModelScope.launch {
+            val fixed = try {
+                SyncGuard.run(getApplication())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            refreshGuardState()
+            if (fixed.isNotEmpty()) {
+                _messages.tryEmit("Znovu zapnuta synchronizace: ${fixed.joinToString(", ")}")
+                reload(reloadCalendars = true)
+            }
+        }
+    }
+
+    private suspend fun refreshGuardState() {
+        val saved = settingsRepo.settings.first()
+        val fix = saved.lastGuardFixAt?.let { at ->
+            "${Formats.mediumDate(localDateTime(at).toLocalDate())} ${Formats.time(localDateTime(at))}: ${saved.lastGuardFixText.orEmpty()}"
+        }
+        state.update { it.copy(guardedKeys = saved.guardedCalendarKeys.orEmpty(), lastGuardFix = fix) }
+    }
+
+    /** Zapne/vypne hlídání synchronizace kalendáře; při zapnutí rovnou zapne i stahování. */
+    fun toggleSyncGuard(calendar: CalendarInfo) {
+        if (!calendar.canBeGuarded) return
+        val guarded = state.value.guardedKeys
+        val enable = calendar.syncKey !in guarded
+        val newKeys = if (enable) guarded + calendar.syncKey else guarded - calendar.syncKey
+        state.update { it.copy(guardedKeys = newKeys) }
+        viewModelScope.launch {
+            settingsRepo.setGuardedCalendars(newKeys)
+            if (enable && (!calendar.syncEvents || !calendar.visibleInSystem)) {
+                try {
+                    repo.setCalendarSync(calendar.id, enabled = true)
+                    repo.requestSync(calendar.account)
+                    _messages.tryEmit("Synchronizace zapnuta: ${calendar.displayName}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _messages.tryEmit("Synchronizaci se nepodařilo zapnout: ${e.message}")
+                }
+                reload(reloadCalendars = true)
+            }
+        }
     }
 
     private fun reload(reloadCalendars: Boolean, center: LocalDate = state.value.selectedDate) {
@@ -260,6 +317,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             selectedDate = s.selectedDate,
             includeLocalAccounts = s.includeLocal,
             loadedUntil = s.loadedRange?.endInclusive?.minusDays(7),
+            guardedCalendarKeys = s.guardedKeys,
+            lastGuardFix = s.lastGuardFix,
         )
     }
 
