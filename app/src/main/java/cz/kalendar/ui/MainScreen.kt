@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Checkbox
@@ -90,6 +91,10 @@ fun MainScreen(
                 },
                 onToggleCalendar = vm::toggleCalendarVisibility,
                 onIncludeLocalChange = vm::setIncludeLocalAccounts,
+                onDiagnostics = {
+                    scope.launch { drawerState.close() }
+                    vm.openDiagnostics()
+                },
             )
         },
     ) {
@@ -286,6 +291,7 @@ private fun AppDrawer(
     onViewMode: (ViewMode) -> Unit,
     onToggleCalendar: (Long) -> Unit,
     onIncludeLocalChange: (Boolean) -> Unit,
+    onDiagnostics: () -> Unit,
 ) {
     ModalDrawerSheet {
         Column(
@@ -364,6 +370,13 @@ private fun AppDrawer(
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = state.includeLocalAccounts, onCheckedChange = onIncludeLocalChange)
             }
+            NavigationDrawerItem(
+                label = { Text("Diagnostika kalendářů") },
+                icon = { Icon(Icons.Filled.BugReport, contentDescription = null) },
+                selected = false,
+                onClick = onDiagnostics,
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+            )
             Spacer(Modifier.height(12.dp))
         }
     }

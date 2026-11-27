@@ -16,6 +16,7 @@ import cz.kalendar.data.EventInstance
 import cz.kalendar.data.HOUR_MS
 import cz.kalendar.data.SettingsRepository
 import cz.kalendar.data.ViewMode
+import cz.kalendar.data.buildCalendarDiagnostics
 import cz.kalendar.data.parseRfcDurationMillis
 import cz.kalendar.data.toMillis
 import kotlinx.coroutines.FlowPreview
@@ -48,6 +49,7 @@ sealed interface Screen {
     data object Main : Screen
     data class Detail(val eventId: Long, val begin: Long) : Screen
     data object Editor : Screen
+    data object Diagnostics : Screen
 }
 
 data class CalendarUiState(
@@ -124,6 +126,9 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         private set
 
     var editor by mutableStateOf<EditorState?>(null)
+        private set
+
+    var diagnostics by mutableStateOf<String?>(null)
         private set
 
     private var loadJob: Job? = null
@@ -339,7 +344,22 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         when (top) {
             Screen.Editor -> editor = null
             is Screen.Detail -> detail = null
+            Screen.Diagnostics -> diagnostics = null
             Screen.Main -> Unit
+        }
+    }
+
+    fun openDiagnostics(refresh: Boolean = false) {
+        if (!refresh) push(Screen.Diagnostics)
+        diagnostics = null
+        viewModelScope.launch {
+            diagnostics = try {
+                buildCalendarDiagnostics(getApplication())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Diagnostiku se nepodařilo sestavit: ${e.javaClass.simpleName}: ${e.message}"
+            }
         }
     }
 
