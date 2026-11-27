@@ -32,6 +32,20 @@ i expirace tokenů.
 Časové zóny: běžné události ukládají `EVENT_TIMEZONE = TimeZone.getDefault().id`, celodenní události `UTC`
 (dle specifikace `CalendarContract`).
 
+Přepnutí účtu je okamžité: výskyty se načítají pro všechny účty najednou (okno zhruba −2 až +4 měsíce kolem
+zobrazeného data) a přepínač jen mění filtr v paměti. Změny z jiných aplikací a ze synchronizace aplikace
+zachytí přes `ContentObserver` a sama se obnoví.
+
+### Opakované události
+
+- **Úprava** mění celou sérii (zapisuje se `DTSTART` + `DURATION`, `RRULE` zůstává).
+- **Smazání** nabízí „jen tato událost“ nebo „celá série“. Jeden výskyt se u synchronizovaných Google událostí
+  (mají `_SYNC_ID`) ruší výjimkou se stavem `CANCELED`. U lokálních nebo ještě nesynchronizovaných událostí se
+  přidá `EXDATE`, protože výjimka bez `_SYNC_ID` v poskytovateli AOSP rozbije rozbalení celé série
+  (ověřeno na emulátoru s Androidem 15).
+- **Přesun do jiného kalendáře** (jen u neopakovaných událostí) se provádí jako vložení nové a smazání původní
+  události, protože poskytovatel neumí změnit `CALENDAR_ID`.
+
 ## Funkce (MVP)
 
 - **Přepínač účtů** v TopAppBaru se zvýrazněním aktivního účtu; poslední účet a viditelnost pod-kalendářů
@@ -49,8 +63,9 @@ i expirace tokenů.
 - Kotlin, Jetpack Compose, Material Design 3
 - MVVM: `CalendarRepository`, `CalendarViewModel`, Coroutines + `StateFlow`
 - Jetpack DataStore (Preferences)
-- `minSdk = 26` (Android 8.0, `java.time` bez desugaringu), `targetSdk = 35`
-- Verze závislostí v `gradle/libs.versions.toml`
+- `minSdk = 26` (Android 8.0, `java.time` bez desugaringu), `targetSdk = 35`, `compileSdk = 36`
+- Gradle 8.14.3, AGP 8.13.2, Kotlin 2.2.21, Compose BOM 2025.10.01, DataStore 1.1.7
+  (vše v `gradle/libs.versions.toml`)
 
 ## Oprávnění
 
@@ -61,25 +76,37 @@ i expirace tokenů.
 
 Aplikace nepotřebuje přístup k internetu.
 
-## Plánovaná struktura projektu
+## Struktura projektu
 
 ```
 kalendar/
-├── .github/workflows/build.yml      # sestavení APK v GitHub Actions
-├── build.gradle.kts
-├── settings.gradle.kts
-├── gradle.properties
-├── gradle/libs.versions.toml
+├── .github/workflows/build.yml          # sestavení APK v GitHub Actions
+├── build.gradle.kts, settings.gradle.kts, gradle.properties
+├── gradle/libs.versions.toml            # verze závislostí
+├── gradle/wrapper/, gradlew, gradlew.bat
 └── app/
-    ├── build.gradle.kts
+    ├── build.gradle.kts, proguard-rules.pro
     └── src/main/
         ├── AndroidManifest.xml
-        ├── res/
-        └── java/.../
+        ├── res/                         # ikona, téma, název aplikace
+        └── java/cz/kalendar/
             ├── MainActivity.kt
-            ├── data/          # CalendarRepository, modely, DataStore
-            ├── ui/            # obrazovky (měsíc, týden, den, agenda, editor, detail, oprávnění), téma
-            └── viewmodel/     # CalendarViewModel
+            ├── data/
+            │   ├── Models.kt            # účet, kalendář, výskyt, detail, návrh události
+            │   ├── CalendarRepository.kt# CalendarContract: čtení, CRUD, připomenutí, sync
+            │   └── SettingsRepository.kt# DataStore: poslední účet, skryté kalendáře, pohled
+            └── ui/
+                ├── CalendarViewModel.kt # stav (StateFlow), navigace, akce
+                ├── KalendarApp.kt       # kořen: oprávnění, přepínání obrazovek
+                ├── PermissionScreen.kt
+                ├── MainScreen.kt        # horní lišta s přepínačem účtů, menu, FAB
+                ├── MonthView.kt         # měsíc (HorizontalPager)
+                ├── TimelineView.kt      # týden a den (časová osa, linka aktuálního času)
+                ├── AgendaView.kt        # rozvrh
+                ├── EventDetailScreen.kt
+                ├── EventEditorScreen.kt
+                ├── Common.kt            # formátování, barvy, pomocné funkce
+                └── theme/Theme.kt       # Material 3, světlý/tmavý, dynamické barvy
 ```
 
 ## Sestavení APK
@@ -97,16 +124,31 @@ Z příkazové řádky (Windows):
 .\gradlew.bat assembleDebug
 ```
 
+Release (zmenšený přes R8, ~1,8 MB, podepsaný debug klíčem tohoto PC):
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+Výsledek: `app/build/outputs/apk/release/app-release.apk`.
+
 ### GitHub Actions (bez nastavování PC)
 
 1. Pushnout repozitář na GitHub.
 2. Workflow `.github/workflows/build.yml` se spustí automaticky (nebo ručně v záložce **Actions → Run workflow**).
-3. Hotové APK stáhnout z artefaktů běhu workflow.
+3. Hotové APK (debug i release) stáhnout z artefaktu `kalendar-apk` běhu workflow.
+
+Pozor: GitHub runner si při každém běhu vytvoří nový debug klíč. APK z různých běhů proto mají jiný podpis
+a novější verzi nejde nainstalovat přes starší, nejdřív je potřeba aplikaci odinstalovat. Pro pravidelné
+aktualizace z CI je potřeba vlastní keystore uložený v GitHub Secrets.
 
 ### Instalace do telefonu
 
 Zkopírovat `app-debug.apk` do telefonu a otevřít; je potřeba povolit instalaci z neznámých zdrojů pro aplikaci,
-ze které APK otevíráte (Soubory, prohlížeč).
+ze které APK otevíráte (Soubory, prohlížeč). Nebo přes USB: `adb install -r app-release.apk`.
+
+Pokud se v přepínači žádný účet neobjeví, zkontrolujte v nastavení telefonu, že má Google účet zapnutou
+synchronizaci kalendáře. Lokální kalendáře se zobrazí po zapnutí „Zobrazit i jiné účty“ v bočním menu.
 
 ## Licence
 

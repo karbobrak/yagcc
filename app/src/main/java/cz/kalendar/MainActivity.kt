@@ -1,0 +1,20 @@
+package cz.kalendar
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import cz.kalendar.ui.KalendarApp
+import cz.kalendar.ui.theme.KalendarTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            KalendarTheme {
+                KalendarApp()
+            }
+        }
+    }
+}
