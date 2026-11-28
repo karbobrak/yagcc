@@ -27,6 +27,7 @@ data class AppSettings(
     /** Poslední oprava hlídání: čas + co se opravilo. */
     val lastGuardFixAt: Long?,
     val lastGuardFixText: String?,
+    val colors: ColorOverrides,
 )
 
 /** Trvalé uložení stavu aplikace (poslední účet, skryté pod-kalendáře, pohled). */
@@ -46,6 +47,11 @@ class SettingsRepository(context: Context) {
                 guardedCalendarKeys = p[KEY_GUARDED_CALENDARS],
                 lastGuardFixAt = p[KEY_GUARD_FIX_AT],
                 lastGuardFixText = p[KEY_GUARD_FIX_TEXT],
+                colors = ColorOverrides(
+                    calendars = p[KEY_CALENDAR_COLORS].decodeColors { it },
+                    series = p[KEY_SERIES_COLORS].decodeColors { it.toLongOrNull() },
+                    occurrences = p[KEY_OCCURRENCE_COLORS].decodeColors { it },
+                ),
             )
         }
 
@@ -57,6 +63,14 @@ class SettingsRepository(context: Context) {
         dataStore.edit {
             it[KEY_GUARD_FIX_AT] = at
             it[KEY_GUARD_FIX_TEXT] = text
+        }
+    }
+
+    suspend fun setColors(colors: ColorOverrides) {
+        dataStore.edit {
+            it[KEY_CALENDAR_COLORS] = colors.calendars.encodeColors()
+            it[KEY_SERIES_COLORS] = colors.series.encodeColors()
+            it[KEY_OCCURRENCE_COLORS] = colors.occurrences.encodeColors()
         }
     }
 
@@ -84,5 +98,8 @@ class SettingsRepository(context: Context) {
         val KEY_GUARDED_CALENDARS = stringSetPreferencesKey("guarded_calendars")
         val KEY_GUARD_FIX_AT = longPreferencesKey("guard_fix_at")
         val KEY_GUARD_FIX_TEXT = stringPreferencesKey("guard_fix_text")
+        val KEY_CALENDAR_COLORS = stringSetPreferencesKey("calendar_colors")
+        val KEY_SERIES_COLORS = stringSetPreferencesKey("series_colors")
+        val KEY_OCCURRENCE_COLORS = stringSetPreferencesKey("occurrence_colors")
     }
 }

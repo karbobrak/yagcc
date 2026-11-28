@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -106,27 +107,21 @@ object Formats {
         LocalTime.of(hour, 0).format(DateTimeFormatter.ofPattern(if (is24Hour) "H:mm" else "h a", locale))
 }
 
-private fun czPlural(n: Int, one: String, few: String, many: String): String = when (n) {
-    1 -> one
-    in 2..4 -> few
-    else -> many
-}
-
 fun reminderLabel(minutes: Int): String = when {
-    minutes == 0 -> "V době začátku"
-    minutes % 10080 == 0 -> (minutes / 10080).let { "$it ${czPlural(it, "týden", "týdny", "týdnů")} předem" }
-    minutes % 1440 == 0 -> (minutes / 1440).let { "$it ${czPlural(it, "den", "dny", "dní")} předem" }
-    minutes % 60 == 0 -> (minutes / 60).let { "$it ${czPlural(it, "hodinu", "hodiny", "hodin")} předem" }
-    else -> "$minutes ${czPlural(minutes, "minutu", "minuty", "minut")} předem"
+    minutes == 0 -> L10n.str(R.string.reminder_at_start)
+    minutes % 10080 == 0 -> L10n.plural(R.plurals.reminder_weeks, minutes / 10080)
+    minutes % 1440 == 0 -> L10n.plural(R.plurals.reminder_days, minutes / 1440)
+    minutes % 60 == 0 -> L10n.plural(R.plurals.reminder_hours, minutes / 60)
+    else -> L10n.plural(R.plurals.reminder_minutes, minutes)
 }
 
 /** Popis času události pro daný den (agenda, detail). */
 fun timeLabelForDate(event: EventInstance, date: LocalDate): String = when {
-    event.allDay -> "Celý den"
+    event.allDay -> L10n.str(R.string.all_day)
     event.startDate == event.endDate -> "${Formats.time(event.startDateTime)} – ${Formats.time(event.endDateTime)}"
-    date == event.startDate -> "Od ${Formats.time(event.startDateTime)}"
-    date == event.endDate -> "Do ${Formats.time(event.endDateTime)}"
-    else -> "Celý den"
+    date == event.startDate -> L10n.str(R.string.time_from, Formats.time(event.startDateTime))
+    date == event.endDate -> L10n.str(R.string.time_until, Formats.time(event.endDateTime))
+    else -> L10n.str(R.string.all_day)
 }
 
 /** Text s datem a časem výskytu události (begin/end z Instances). */
@@ -155,16 +150,16 @@ fun recurrenceLabel(rrule: String): String {
     }.toMap()
     val interval = parts["INTERVAL"]?.toIntOrNull()?.takeIf { it > 1 }
     val base = when (parts["FREQ"]?.uppercase()) {
-        "DAILY" -> if (interval == null) "Každý den" else "Každý $interval. den"
-        "WEEKLY" -> if (interval == null) "Každý týden" else "Každý $interval. týden"
-        "MONTHLY" -> if (interval == null) "Každý měsíc" else "Každý $interval. měsíc"
-        "YEARLY" -> if (interval == null) "Každý rok" else "Každý $interval. rok"
-        else -> "Opakuje se"
+        "DAILY" -> if (interval == null) L10n.str(R.string.rec_daily) else L10n.str(R.string.rec_daily_n, interval)
+        "WEEKLY" -> if (interval == null) L10n.str(R.string.rec_weekly) else L10n.str(R.string.rec_weekly_n, interval)
+        "MONTHLY" -> if (interval == null) L10n.str(R.string.rec_monthly) else L10n.str(R.string.rec_monthly_n, interval)
+        "YEARLY" -> if (interval == null) L10n.str(R.string.rec_yearly) else L10n.str(R.string.rec_yearly_n, interval)
+        else -> L10n.str(R.string.rec_other)
     }
     val until = parts["UNTIL"]?.let { value ->
         runCatching { LocalDate.parse(value.take(8), DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
-    }?.let { ", do ${Formats.mediumDate(it)}" }.orEmpty()
-    val count = parts["COUNT"]?.toIntOrNull()?.let { ", celkem ${it}×" }.orEmpty()
+    }?.let { L10n.str(R.string.rec_until, Formats.mediumDate(it)) }.orEmpty()
+    val count = parts["COUNT"]?.toIntOrNull()?.let { L10n.str(R.string.rec_count, it) }.orEmpty()
     return base + until + count
 }
 
@@ -190,10 +185,10 @@ fun groupEventsByDate(
 
 val ViewMode.label: String
     get() = when (this) {
-        ViewMode.MONTH -> "Měsíc"
-        ViewMode.WEEK -> "Týden"
-        ViewMode.DAY -> "Den"
-        ViewMode.AGENDA -> "Rozvrh"
+        ViewMode.MONTH -> L10n.str(R.string.view_month)
+        ViewMode.WEEK -> L10n.str(R.string.view_week)
+        ViewMode.DAY -> L10n.str(R.string.view_day)
+        ViewMode.AGENDA -> L10n.str(R.string.view_agenda)
     }
 
 val ViewMode.icon: ImageVector
@@ -228,4 +223,14 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** Verze aplikace ve tvaru "1.1 (2)". */
+@Composable
+fun appVersion(): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember(context) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "${info.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
+    }
 }

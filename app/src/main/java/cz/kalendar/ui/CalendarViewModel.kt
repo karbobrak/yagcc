@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import cz.kalendar.data.CalendarAccount
 import cz.kalendar.data.CalendarInfo
 import cz.kalendar.data.CalendarRepository
+import cz.kalendar.data.ColorOverrides
+import cz.kalendar.data.occurrenceKey
 import cz.kalendar.data.DAY_MS
 import cz.kalendar.data.EventDetail
 import cz.kalendar.data.EventDraft
@@ -17,7 +20,6 @@ import cz.kalendar.data.HOUR_MS
 import cz.kalendar.data.SettingsRepository
 import cz.kalendar.data.SyncGuard
 import cz.kalendar.data.ViewMode
-import cz.kalendar.data.buildCalendarDiagnostics
 import cz.kalendar.data.parseRfcDurationMillis
 import cz.kalendar.data.toMillis
 import kotlinx.coroutines.FlowPreview
@@ -50,7 +52,6 @@ sealed interface Screen {
     data object Main : Screen
     data class Detail(val eventId: Long, val begin: Long) : Screen
     data object Editor : Screen
-    data object Diagnostics : Screen
 }
 
 data class CalendarUiState(
@@ -72,6 +73,10 @@ data class CalendarUiState(
     /** Klíče kalendářů s hlídanou synchronizací ([CalendarInfo.syncKey]). */
     val guardedCalendarKeys: Set<String>,
     val lastGuardFix: String?,
+    /** Vlastní barvy kalendářů podle [CalendarInfo.syncKey]. */
+    val calendarColorOverrides: Map<String, Int>,
+    /** Barvy kalendářů z Googlu (bez vlastních barev) podle ID. */
+    val calendarSystemColors: Map<Long, Int>,
 )
 
 data class DetailState(
@@ -81,7 +86,21 @@ data class DetailState(
     val loading: Boolean,
     val event: EventDetail?,
     val calendar: CalendarInfo?,
+    /** ID série (u výjimky ID původní opakované události). */
+    val seriesId: Long,
+    /** Vlastní barva události z poskytovatele, null = barva kalendáře. */
+    val ownColor: Int?,
+    /** Systémová barva (DISPLAY_COLOR). */
+    val baseColor: Int,
+    /** Výsledná zobrazovaná barva. */
+    val color: Int,
+    /** Vlastní barvy nastavené v aplikaci (null = žádná). */
+    val occurrenceColor: Int? = null,
+    val seriesColor: Int? = null,
 )
+
+/** Na co se nastavuje barva události. */
+enum class ColorScope { OCCURRENCE, SERIES }
 
 data class EditorState(
     val draft: EventDraft,
@@ -108,6 +127,7 @@ private data class InternalState(
     val selectedDate: LocalDate = LocalDate.now(),
     val guardedKeys: Set<String> = emptySet(),
     val lastGuardFix: String? = null,
+    val colors: ColorOverrides = ColorOverrides(),
 )
 
 @OptIn(FlowPreview::class)
@@ -134,9 +154,6 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     var editor by mutableStateOf<EditorState?>(null)
         private set
 
-    var diagnostics by mutableStateOf<String?>(null)
-        private set
-
     private var loadJob: Job? = null
     private var observeJob: Job? = null
 
@@ -150,6 +167,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     hiddenCalendarIds = saved.hiddenCalendarIds,
                     includeLocal = saved.includeLocalAccounts,
                     viewMode = saved.viewMode,
+                    colors = saved.colors,
                 )
             }
             if (state.value.permissionGranted) onPermissionAvailable()
@@ -196,7 +214,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             }
             refreshGuardState()
             if (fixed.isNotEmpty()) {
-                _messages.tryEmit("Znovu zapnuta synchronizace: ${fixed.joinToString(", ")}")
+                _messages.tryEmit(L10n.str(R.string.msg_sync_reenabled, fixed.joinToString(", ")))
                 reload(reloadCalendars = true)
             }
         }
@@ -223,11 +241,11 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 try {
                     repo.setCalendarSync(calendar.id, enabled = true)
                     repo.requestSync(calendar.account)
-                    _messages.tryEmit("Synchronizace zapnuta: ${calendar.displayName}")
+                    _messages.tryEmit(L10n.str(R.string.msg_sync_enabled, calendar.displayName))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _messages.tryEmit("Synchronizaci se nepodařilo zapnout: ${e.message}")
+                    _messages.tryEmit(L10n.str(R.string.msg_sync_enable_failed, e.message.orEmpty()))
                 }
                 reload(reloadCalendars = true)
             }
@@ -267,7 +285,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 state.update { it.copy(permissionGranted = false, loading = false) }
             } catch (e: Exception) {
                 state.update { it.copy(loading = false, calendarsLoaded = true) }
-                _messages.tryEmit("Chyba při načítání kalendáře: ${e.message}")
+                _messages.tryEmit(L10n.str(R.string.msg_load_failed, e.message.orEmpty()))
             }
         }
     }
@@ -290,12 +308,19 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             .filter { s.includeLocal || it.isGoogle }
             .sortedWith(compareBy({ !it.isGoogle }, { it.name.lowercase() }))
         val active = accounts.firstOrNull { it.key == s.activeAccountKey } ?: accounts.firstOrNull()
-        val calendarsOfAccount = if (active == null) emptyList() else s.calendars.filter { it.account == active }
+        val calendars = coloredCalendars(s)
+        val calendarsOfAccount = if (active == null) emptyList() else calendars.filter { it.account == active }
         val visibleIds = calendarsOfAccount.filter { it.id !in s.hiddenCalendarIds }.mapTo(HashSet()) { it.id }
-        val events = s.instances.filter { it.calendarId in visibleIds }
+        val calendarOverrides = calendarsOfAccount.mapNotNull { c ->
+            s.colors.calendars[c.syncKey]?.let { c.id to it }
+        }.toMap()
+        val events = s.instances.filter { it.calendarId in visibleIds }.map { instance ->
+            val color = s.colors.eventColor(instance, calendarOverrides[instance.calendarId])
+            if (color == instance.color) instance else instance.copy(color = color)
+        }
         val accountColors = accounts.associate { account ->
-            val color = CalendarRepository.primaryCalendar(account, s.calendars)?.color
-                ?: s.calendars.first { it.account == account }.color
+            val color = CalendarRepository.primaryCalendar(account, calendars)?.color
+                ?: calendars.first { it.account == account }.color
             account.key to color
         }
         val shortLabelCounts = accounts.groupingBy { it.shortLabel }.eachCount()
@@ -319,6 +344,78 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             loadedUntil = s.loadedRange?.endInclusive?.minusDays(7),
             guardedCalendarKeys = s.guardedKeys,
             lastGuardFix = s.lastGuardFix,
+            calendarColorOverrides = s.colors.calendars,
+            calendarSystemColors = s.calendars.associate { it.id to it.color },
+        )
+    }
+
+    /** Kalendáře s uplatněnými vlastními barvami. */
+    private fun coloredCalendars(s: InternalState = state.value): List<CalendarInfo> =
+        if (s.colors.calendars.isEmpty()) {
+            s.calendars
+        } else {
+            s.calendars.map { c ->
+                val color = s.colors.calendarColor(c)
+                if (color == c.color) c else c.copy(color = color)
+            }
+        }
+
+    // endregion
+
+    // region Barvy
+
+    /** Nastaví vlastní barvu kalendáře; null = vrátit barvu z Googlu. */
+    fun setCalendarColor(calendar: CalendarInfo, color: Int?) {
+        updateColors { colors ->
+            val map = colors.calendars.toMutableMap()
+            if (color == null) map.remove(calendar.syncKey) else map[calendar.syncKey] = color
+            colors.copy(calendars = map)
+        }
+    }
+
+    /** Nastaví barvu otevřené události – jen tohoto výskytu, nebo celé série; null = výchozí. */
+    fun setEventColor(scope: ColorScope, color: Int?) {
+        val current = detail ?: return
+        updateColors { colors ->
+            when (scope) {
+                ColorScope.OCCURRENCE -> {
+                    val map = colors.occurrences.toMutableMap()
+                    val key = occurrenceKey(current.seriesId, current.begin)
+                    if (color == null) map.remove(key) else map[key] = color
+                    colors.copy(occurrences = map)
+                }
+                ColorScope.SERIES -> {
+                    val map = colors.series.toMutableMap()
+                    if (color == null) map.remove(current.seriesId) else map[current.seriesId] = color
+                    // Barva celé série přebije dříve nastavené barvy jednotlivých výskytů.
+                    val prefix = "${current.seriesId}@"
+                    val occurrences = colors.occurrences.filterKeys { !it.startsWith(prefix) }
+                    colors.copy(series = map, occurrences = occurrences)
+                }
+            }
+        }
+    }
+
+    private fun updateColors(transform: (ColorOverrides) -> ColorOverrides) {
+        state.update { it.copy(colors = transform(it.colors)) }
+        val colors = state.value.colors
+        detail = detail?.let(::withResolvedColor)
+        viewModelScope.launch { settingsRepo.setColors(colors) }
+    }
+
+    private fun withResolvedColor(d: DetailState): DetailState {
+        val s = state.value
+        val rawCalendar = d.calendar?.let { cal -> s.calendars.firstOrNull { it.id == cal.id } }
+        val occurrence = s.colors.occurrences[occurrenceKey(d.seriesId, d.begin)]
+        val series = s.colors.series[d.seriesId]
+        val color = occurrence ?: series ?: d.ownColor
+            ?: rawCalendar?.let { s.colors.calendars[it.syncKey] }
+            ?: d.baseColor
+        return d.copy(
+            color = color,
+            occurrenceColor = occurrence,
+            seriesColor = series,
+            calendar = rawCalendar?.let { it.copy(color = s.colors.calendarColor(it)) } ?: d.calendar,
         )
     }
 
@@ -381,12 +478,12 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         val account = uiState.value.activeAccount ?: return
         try {
             if (repo.requestSync(account)) {
-                _messages.tryEmit("Synchronizace spuštěna: ${account.name}")
+                _messages.tryEmit(L10n.str(R.string.msg_sync_started, account.name))
             } else {
-                _messages.tryEmit("Lokální účet se nesynchronizuje")
+                _messages.tryEmit(L10n.str(R.string.msg_local_no_sync))
             }
         } catch (e: Exception) {
-            _messages.tryEmit("Synchronizaci se nepodařilo spustit: ${e.message}")
+            _messages.tryEmit(L10n.str(R.string.msg_sync_start_failed, e.message.orEmpty()))
         }
         reload(reloadCalendars = true)
     }
@@ -403,22 +500,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         when (top) {
             Screen.Editor -> editor = null
             is Screen.Detail -> detail = null
-            Screen.Diagnostics -> diagnostics = null
             Screen.Main -> Unit
-        }
-    }
-
-    fun openDiagnostics(refresh: Boolean = false) {
-        if (!refresh) push(Screen.Diagnostics)
-        diagnostics = null
-        viewModelScope.launch {
-            diagnostics = try {
-                buildCalendarDiagnostics(getApplication())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "Diagnostiku se nepodařilo sestavit: ${e.javaClass.simpleName}: ${e.message}"
-            }
         }
     }
 
@@ -427,13 +509,21 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openDetail(instance: EventInstance) {
-        detail = DetailState(
-            eventId = instance.eventId,
-            begin = instance.begin,
-            end = instance.end,
-            loading = true,
-            event = null,
-            calendar = state.value.calendars.firstOrNull { it.id == instance.calendarId },
+        // Instance z uiState už má vlastní barvu uplatněnou; systémová barva je v surových datech.
+        val raw = state.value.instances.firstOrNull { it.instanceId == instance.instanceId && it.begin == instance.begin }
+        detail = withResolvedColor(
+            DetailState(
+                eventId = instance.eventId,
+                begin = instance.begin,
+                end = instance.end,
+                loading = true,
+                event = null,
+                calendar = state.value.calendars.firstOrNull { it.id == instance.calendarId },
+                seriesId = instance.seriesId,
+                ownColor = instance.ownColor,
+                baseColor = raw?.color ?: instance.color,
+                color = instance.color,
+            ),
         )
         push(Screen.Detail(instance.eventId, instance.begin))
         reloadDetail()
@@ -452,7 +542,15 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             val calendar = event?.let { ev -> state.value.calendars.firstOrNull { it.id == ev.calendarId } }
             val latest = detail
             if (latest != null && latest.eventId == current.eventId) {
-                detail = latest.copy(loading = false, event = event, calendar = calendar ?: latest.calendar)
+                detail = withResolvedColor(
+                    latest.copy(
+                        loading = false,
+                        event = event,
+                        calendar = calendar ?: latest.calendar,
+                        seriesId = event?.seriesId ?: latest.seriesId,
+                        baseColor = event?.color ?: latest.baseColor,
+                    ),
+                )
             }
         }
     }
@@ -463,11 +561,11 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
 
     fun openNewEvent(date: LocalDate? = null, hour: Int? = null) {
         val account = uiState.value.activeAccount ?: return
-        val calendars = state.value.calendars
+        val calendars = coloredCalendars()
         val writable = calendars.filter { it.account == account && it.isWritable }
         val primary = CalendarRepository.primaryCalendar(account, calendars)
         if (writable.isEmpty() || primary == null) {
-            _messages.tryEmit("Účet ${account.name} nemá kalendář s možností zápisu")
+            _messages.tryEmit(L10n.str(R.string.msg_no_writable, account.name))
             return
         }
         val day = date ?: state.value.selectedDate
@@ -497,7 +595,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     fun openEditEvent() {
         val current = detail ?: return
         val event = current.event ?: return
-        val calendars = state.value.calendars
+        val calendars = coloredCalendars()
         val calendar = calendars.firstOrNull { it.id == event.calendarId } ?: return
         val writable = calendars.filter { it.account == calendar.account && it.isWritable }
         val durationMs = event.dtEnd?.let { it - event.dtStart }
@@ -568,7 +666,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         val end = LocalDateTime.of(draft.endDate, draft.endTime)
         val invalid = if (draft.allDay) draft.endDate.isBefore(draft.startDate) else !end.isAfter(start)
         if (invalid) {
-            editor = current.copy(error = "Konec události musí být po jejím začátku")
+            editor = current.copy(error = L10n.str(R.string.err_end_before_start))
             return
         }
         editor = current.copy(saving = true, error = null)
@@ -584,8 +682,13 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     }
                     movedToOtherCalendar -> {
                         // Přesun mezi kalendáři: poskytovatel neumí změnit CALENDAR_ID, proto vložit + smazat.
-                        repo.insertEvent(draft.copy(id = null))
-                        repo.deleteEvent(requireNotNull(draft.id))
+                        val oldId = requireNotNull(draft.id)
+                        val newId = repo.insertEvent(draft.copy(id = null))
+                        repo.deleteEvent(oldId)
+                        // Vlastní barva jde s událostí do nového kalendáře.
+                        state.value.colors.series[oldId]?.let { color ->
+                            updateColors { it.copy(series = it.series - oldId + (newId to color)) }
+                        }
                         back()
                         back()
                     }
@@ -599,12 +702,12 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                         reloadDetail()
                     }
                 }
-                _messages.tryEmit("Událost uložena")
+                _messages.tryEmit(L10n.str(R.string.msg_saved))
                 reload(reloadCalendars = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                editor = editor?.copy(saving = false, error = "Uložení se nezdařilo: ${e.message}")
+                editor = editor?.copy(saving = false, error = L10n.str(R.string.err_save_failed, e.message.orEmpty()))
             }
         }
     }
@@ -622,12 +725,12 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     repo.deleteEvent(current.eventId)
                 }
                 back()
-                _messages.tryEmit("Událost smazána")
+                _messages.tryEmit(L10n.str(R.string.msg_deleted))
                 reload(reloadCalendars = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.tryEmit("Smazání se nezdařilo: ${e.message}")
+                _messages.tryEmit(L10n.str(R.string.msg_delete_failed, e.message.orEmpty()))
             }
         }
     }

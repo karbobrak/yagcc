@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,8 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SyncDisabled
 import cz.kalendar.data.CalendarInfo
@@ -54,7 +55,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,10 +99,7 @@ fun MainScreen(
                 onToggleCalendar = vm::toggleCalendarVisibility,
                 onIncludeLocalChange = vm::setIncludeLocalAccounts,
                 onToggleGuard = vm::toggleSyncGuard,
-                onDiagnostics = {
-                    scope.launch { drawerState.close() }
-                    vm.openDiagnostics()
-                },
+                onCalendarColor = vm::setCalendarColor,
             )
         },
     ) {
@@ -114,7 +116,7 @@ fun MainScreen(
             floatingActionButton = {
                 if (state.activeAccount != null) {
                     FloatingActionButton(onClick = { vm.openNewEvent() }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Nová událost")
+                        Icon(Icons.Filled.Add, contentDescription = L10n.str(R.string.new_event))
                     }
                 }
             },
@@ -187,7 +189,7 @@ private fun MainTopBar(
         TopAppBar(
             navigationIcon = {
                 IconButton(onClick = onMenu) {
-                    Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    Icon(Icons.Filled.Menu, contentDescription = L10n.str(R.string.menu))
                 }
             },
             title = {
@@ -200,7 +202,7 @@ private fun MainTopBar(
             actions = {
                 IconButton(onClick = onToday) { TodayIcon() }
                 IconButton(onClick = onSync) {
-                    Icon(Icons.Filled.Sync, contentDescription = "Synchronizovat")
+                    Icon(Icons.Filled.Sync, contentDescription = L10n.str(R.string.sync))
                 }
             },
         )
@@ -261,7 +263,7 @@ private fun TodayIcon() {
         modifier = Modifier
             .size(22.dp)
             .border(1.5.dp, color, RoundedCornerShape(4.dp))
-            .semantics { contentDescription = "Dnes" },
+            .semantics { contentDescription = L10n.str(R.string.today) },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -285,7 +287,7 @@ private fun titleFor(mode: ViewMode, date: LocalDate): String = when (mode) {
         }
     }
     ViewMode.DAY -> Formats.fullDate(date)
-    ViewMode.AGENDA -> "Rozvrh"
+    ViewMode.AGENDA -> L10n.str(R.string.view_agenda)
 }
 
 @Composable
@@ -295,8 +297,26 @@ private fun AppDrawer(
     onToggleCalendar: (Long) -> Unit,
     onIncludeLocalChange: (Boolean) -> Unit,
     onToggleGuard: (CalendarInfo) -> Unit,
-    onDiagnostics: () -> Unit,
+    onCalendarColor: (CalendarInfo, Int?) -> Unit,
 ) {
+    var colorCalendarId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val colorCalendar = state.calendarsOfAccount.firstOrNull { it.id == colorCalendarId }
+    if (colorCalendar != null) {
+        ColorPickerDialog(
+            title = colorCalendar.displayName,
+            scopes = emptyList<ColorScopeOption<Unit>>(),
+            selectedScope = Unit,
+            onScopeChange = {},
+            current = state.calendarColorOverrides[colorCalendar.syncKey],
+            defaultColor = state.calendarSystemColors[colorCalendar.id] ?: colorCalendar.color,
+            defaultLabel = L10n.str(R.string.color_default_calendar),
+            onPick = { color ->
+                onCalendarColor(colorCalendar, color)
+                colorCalendarId = null
+            },
+            onDismiss = { colorCalendarId = null },
+        )
+    }
     ModalDrawerSheet {
         Column(
             Modifier
@@ -305,9 +325,15 @@ private fun AppDrawer(
                 .padding(vertical = 12.dp),
         ) {
             Text(
-                text = "Kalendář",
+                text = L10n.str(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 12.dp),
+            )
+            Text(
+                text = L10n.str(R.string.app_full_name),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, bottom = 12.dp),
             )
             ViewMode.entries.forEach { mode ->
                 NavigationDrawerItem(
@@ -355,17 +381,24 @@ private fun AppDrawer(
                             )
                             if (notSyncing && calendar.canBeGuarded) {
                                 Text(
-                                    text = "Nestahuje se do telefonu",
+                                    text = L10n.str(R.string.not_syncing),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
                         }
+                        IconButton(onClick = { colorCalendarId = calendar.id }) {
+                            Icon(
+                                imageVector = Icons.Filled.Palette,
+                                contentDescription = L10n.str(R.string.calendar_color),
+                                tint = color,
+                            )
+                        }
                         if (calendar.canBeGuarded) {
                             IconButton(onClick = { onToggleGuard(calendar) }) {
                                 Icon(
                                     imageVector = if (notSyncing && !guarded) Icons.Filled.SyncDisabled else Icons.Filled.Sync,
-                                    contentDescription = if (guarded) "Hlídání synchronizace zapnuto" else "Hlídat synchronizaci",
+                                    contentDescription = L10n.str(if (guarded) R.string.guard_on else R.string.guard_off),
                                     tint = when {
                                         guarded -> MaterialTheme.colorScheme.primary
                                         notSyncing -> MaterialTheme.colorScheme.error
@@ -377,15 +410,14 @@ private fun AppDrawer(
                     }
                 }
                 Text(
-                    text = "⟳ modře = aplikace každou hodinu hlídá, že se kalendář stahuje do telefonu, " +
-                        "a když mu synchronizaci něco vypne, znovu ji zapne.",
+                    text = L10n.str(R.string.guard_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
                 )
                 state.lastGuardFix?.let { fix ->
                     Text(
-                        text = "Poslední oprava: $fix",
+                        text = L10n.str(R.string.guard_last_fix, fix),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 2.dp),
@@ -403,9 +435,9 @@ private fun AppDrawer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Zobrazit i jiné účty", style = MaterialTheme.typography.bodyMedium)
+                    Text(L10n.str(R.string.show_other_accounts), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Lokální kalendáře a účty jiné než Google",
+                        L10n.str(R.string.show_other_accounts_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -413,12 +445,12 @@ private fun AppDrawer(
                 Spacer(Modifier.width(12.dp))
                 Switch(checked = state.includeLocalAccounts, onCheckedChange = onIncludeLocalChange)
             }
-            NavigationDrawerItem(
-                label = { Text("Diagnostika kalendářů") },
-                icon = { Icon(Icons.Filled.BugReport, contentDescription = null) },
-                selected = false,
-                onClick = onDiagnostics,
-                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+            HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp))
+            Text(
+                text = L10n.str(R.string.version, appVersion()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -437,16 +469,16 @@ private fun NoAccounts(
     ) {
         Text(
             text = if (includeLocal) {
-                "V telefonu nebyl nalezen žádný kalendář."
+                L10n.str(R.string.no_calendar)
             } else {
-                "V telefonu nebyl nalezen žádný Google účet s kalendářem."
+                L10n.str(R.string.no_google_calendar)
             },
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
         if (!includeLocal) {
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onIncludeLocal) { Text("Zobrazit i lokální účty") }
+            TextButton(onClick = onIncludeLocal) { Text(L10n.str(R.string.show_local_accounts)) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,7 @@ fun AgendaView(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Od ${Formats.mediumDate(startDate)} do ${Formats.mediumDate(end)} nejsou žádné události.",
+                text = L10n.str(R.string.agenda_empty, Formats.mediumDate(startDate), Formats.mediumDate(end)),
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -112,7 +113,7 @@ fun AgendaView(
         }
         item(key = "footer") {
             Text(
-                text = "Zobrazeno do ${Formats.mediumDate(end)}",
+                text = L10n.str(R.string.agenda_shown_until, Formats.mediumDate(end)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

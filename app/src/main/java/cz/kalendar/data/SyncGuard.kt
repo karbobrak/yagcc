@@ -45,7 +45,7 @@ object SyncGuard {
             .also { settingsRepo.setGuardedCalendars(it) }
         val fixed = repo.enforceCalendarSync(keys)
         if (fixed.isNotEmpty()) {
-            Log.i(TAG, "Znovu zapnuta synchronizace: $fixed")
+            Log.i(TAG, "Sync re-enabled: $fixed")
             settingsRepo.recordGuardFix(System.currentTimeMillis(), fixed.joinToString(", "))
         }
         return fixed

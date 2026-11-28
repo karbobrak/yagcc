@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,13 +82,13 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = { vm.back() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Zrušit")
+                        Icon(Icons.Filled.Close, contentDescription = L10n.str(R.string.cancel))
                     }
                 },
-                title = { Text(if (editor.isNew) "Nová událost" else "Upravit událost") },
+                title = { Text(L10n.str(if (editor.isNew) R.string.new_event else R.string.edit_event)) },
                 actions = {
                     TextButton(onClick = { vm.saveEditor() }, enabled = !editor.saving) {
-                        Text("Uložit", fontWeight = FontWeight.Bold)
+                        Text(L10n.str(R.string.save), fontWeight = FontWeight.Bold)
                     }
                 },
             )
@@ -108,7 +109,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             OutlinedTextField(
                 value = draft.title,
                 onValueChange = { value -> vm.updateDraft { copy(title = value) } },
-                label = { Text("Název") },
+                label = { Text(L10n.str(R.string.title)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.titleLarge,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -122,7 +123,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(16.dp))
-                Text("Celý den", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(L10n.str(R.string.all_day), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(
                     checked = draft.allDay,
                     onCheckedChange = { value -> vm.updateDraft { copy(allDay = value) } },
@@ -130,7 +131,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             }
 
             DateTimeRow(
-                label = "Začátek",
+                label = L10n.str(R.string.start),
                 date = draft.startDate,
                 time = draft.startTime,
                 allDay = draft.allDay,
@@ -138,7 +139,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
                 onTimeClick = { timePickerFor = PickerTarget.START },
             )
             DateTimeRow(
-                label = "Konec",
+                label = L10n.str(R.string.end),
                 date = draft.endDate,
                 time = draft.endTime,
                 allDay = draft.allDay,
@@ -162,7 +163,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = selectedCalendar?.displayName ?: "Kalendář",
+                                text = selectedCalendar?.displayName ?: L10n.str(R.string.calendar),
                                 style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -200,7 +201,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             OutlinedTextField(
                 value = draft.location,
                 onValueChange = { value -> vm.updateDraft { copy(location = value) } },
-                label = { Text("Místo") },
+                label = { Text(L10n.str(R.string.location)) },
                 leadingIcon = { Icon(Icons.Filled.LocationOn, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -209,7 +210,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             OutlinedTextField(
                 value = draft.description,
                 onValueChange = { value -> vm.updateDraft { copy(description = value) } },
-                label = { Text("Popis") },
+                label = { Text(L10n.str(R.string.description)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = null) },
                 minLines = 3,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -223,7 +224,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(16.dp))
-                Text("Připomenutí", style = MaterialTheme.typography.bodyLarge)
+                Text(L10n.str(R.string.reminders), style = MaterialTheme.typography.bodyLarge)
             }
             val reminderOptions = remember(draft.reminders) { (REMINDER_OPTIONS + draft.reminders).distinct().sorted() }
             FlowRow(
@@ -246,7 +247,7 @@ fun EventEditorScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
 
             if (editor.isRecurring) {
                 Text(
-                    text = "Opakovaná událost: změny se uloží pro celou sérii.",
+                    text = L10n.str(R.string.recurring_edit_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -332,10 +333,10 @@ private fun DatePickerDialogFor(
                         onDismiss()
                     }
                 },
-            ) { Text("OK") }
+            ) { Text(L10n.str(R.string.ok)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zrušit") }
+            TextButton(onClick = onDismiss) { Text(L10n.str(R.string.cancel)) }
         },
     ) {
         DatePicker(state = state)
@@ -368,8 +369,8 @@ private fun TimePickerDialogFor(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Zrušit") }
-                    TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") }
+                    TextButton(onClick = onDismiss) { Text(L10n.str(R.string.cancel)) }
+                    TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text(L10n.str(R.string.ok)) }
                 }
             }
         }

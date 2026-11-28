@@ -39,6 +39,5 @@ fun KalendarApp(vm: CalendarViewModel = viewModel()) {
         Screen.Main -> MainScreen(state = state, vm = vm, snackbarHostState = snackbarHostState)
         is Screen.Detail -> EventDetailScreen(vm = vm, snackbarHostState = snackbarHostState)
         Screen.Editor -> EventEditorScreen(vm = vm, snackbarHostState = snackbarHostState)
-        Screen.Diagnostics -> DiagnosticsScreen(vm = vm)
     }
 }

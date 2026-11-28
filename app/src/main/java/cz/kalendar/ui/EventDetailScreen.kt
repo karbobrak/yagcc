@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +65,7 @@ fun EventDetailScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
     val detail = vm.detail ?: return
     val event = detail.event
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var showColorDialog by rememberSaveable { mutableStateOf(false) }
     val canEdit = event != null && detail.calendar?.isWritable == true
 
     Scaffold(
@@ -71,16 +74,21 @@ fun EventDetailScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = { vm.back() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Zavřít")
+                        Icon(Icons.Filled.Close, contentDescription = L10n.str(R.string.close))
                     }
                 },
                 actions = {
+                    if (event != null) {
+                        IconButton(onClick = { showColorDialog = true }) {
+                            Icon(Icons.Filled.Palette, contentDescription = L10n.str(R.string.color))
+                        }
+                    }
                     if (canEdit) {
                         IconButton(onClick = { vm.openEditEvent() }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Upravit")
+                            Icon(Icons.Filled.Edit, contentDescription = L10n.str(R.string.edit))
                         }
                         IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Smazat")
+                            Icon(Icons.Filled.Delete, contentDescription = L10n.str(R.string.delete))
                         }
                     }
                 },
@@ -96,16 +104,20 @@ fun EventDetailScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
             when {
                 detail.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 event == null -> Text(
-                    text = "Událost nebyla nalezena. Mohla být mezitím smazána.",
+                    text = L10n.str(R.string.event_not_found),
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(32.dp),
                 )
-                else -> DetailContent(detail = detail)
+                else -> DetailContent(detail = detail, onColorClick = { showColorDialog = true })
             }
         }
+    }
+
+    if (showColorDialog && event != null) {
+        EventColorDialog(detail = detail, onPick = vm::setEventColor, onDismiss = { showColorDialog = false })
     }
 
     if (showDeleteDialog && event != null) {
@@ -121,10 +133,10 @@ fun EventDetailScreen(vm: CalendarViewModel, snackbarHostState: SnackbarHostStat
 }
 
 @Composable
-private fun DetailContent(detail: DetailState) {
+private fun DetailContent(detail: DetailState, onColorClick: () -> Unit) {
     val event = detail.event ?: return
     val context = LocalContext.current
-    val color = event.color.toComposeColor()
+    val color = detail.color.toComposeColor()
     val description = remember(event.description) {
         if (event.description.contains('<')) {
             HtmlCompat.fromHtml(event.description, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
@@ -146,7 +158,8 @@ private fun DetailContent(detail: DetailState) {
                     .padding(top = 8.dp)
                     .size(20.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(color),
+                    .background(color)
+                    .clickable(onClick = onColorClick),
             )
             Spacer(Modifier.width(20.dp))
             Column {
@@ -223,22 +236,22 @@ private fun DeleteDialog(
     var onlyThis by rememberSaveable { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (recurring) "Smazat opakovanou událost" else "Smazat událost?") },
+        title = { Text(L10n.str(if (recurring) R.string.delete_recurring_title else R.string.delete_title)) },
         text = {
             if (recurring) {
                 Column {
-                    ChoiceRow(text = "Jen tato událost", selected = onlyThis, onSelect = { onlyThis = true })
-                    ChoiceRow(text = "Všechny události v sérii", selected = !onlyThis, onSelect = { onlyThis = false })
+                    ChoiceRow(text = L10n.str(R.string.delete_only_this), selected = onlyThis, onSelect = { onlyThis = true })
+                    ChoiceRow(text = L10n.str(R.string.delete_all_in_series), selected = !onlyThis, onSelect = { onlyThis = false })
                 }
             } else {
-                Text("Událost bude odstraněna z kalendáře.")
+                Text(L10n.str(R.string.delete_message))
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(recurring && onlyThis) }) { Text("Smazat") }
+            TextButton(onClick = { onConfirm(recurring && onlyThis) }) { Text(L10n.str(R.string.delete)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zrušit") }
+            TextButton(onClick = onDismiss) { Text(L10n.str(R.string.cancel)) }
         },
     )
 }
@@ -256,4 +269,48 @@ private fun ChoiceRow(text: String, selected: Boolean, onSelect: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(text)
     }
+}
+
+@Composable
+private fun EventColorDialog(
+    detail: DetailState,
+    onPick: (ColorScope, Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val event = detail.event ?: return
+    val inSeries = event.isPartOfSeries
+    var scope by rememberSaveable {
+        mutableStateOf(if (inSeries && detail.occurrenceColor == null && detail.seriesColor != null) ColorScope.SERIES else ColorScope.OCCURRENCE)
+    }
+    // Neopakovaná událost má jen jednu volbu; barva se ukládá jako barva „série“ (podle ID události).
+    val effectiveScope = if (inSeries) scope else ColorScope.SERIES
+    val current = when (effectiveScope) {
+        ColorScope.OCCURRENCE -> detail.occurrenceColor
+        ColorScope.SERIES -> detail.seriesColor
+    }
+    val default = when (effectiveScope) {
+        ColorScope.OCCURRENCE -> detail.seriesColor ?: detail.ownColor ?: detail.calendar?.color ?: detail.baseColor
+        ColorScope.SERIES -> detail.ownColor ?: detail.calendar?.color ?: detail.baseColor
+    }
+    ColorPickerDialog(
+        title = L10n.str(R.string.event_color_title),
+        scopes = if (inSeries) {
+            listOf(
+                ColorScopeOption(ColorScope.OCCURRENCE, L10n.str(R.string.color_scope_occurrence)),
+                ColorScopeOption(ColorScope.SERIES, L10n.str(R.string.color_scope_series)),
+            )
+        } else {
+            emptyList()
+        },
+        selectedScope = effectiveScope,
+        onScopeChange = { scope = it },
+        current = current,
+        defaultColor = default,
+        defaultLabel = L10n.str(if (effectiveScope == ColorScope.OCCURRENCE) R.string.color_same_as_series else R.string.color_default_event),
+        onPick = { color ->
+            onPick(effectiveScope, color)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
 }

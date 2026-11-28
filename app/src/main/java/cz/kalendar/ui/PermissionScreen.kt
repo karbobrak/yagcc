@@ -1,5 +1,6 @@
 package cz.kalendar.ui
 
+import cz.kalendar.R
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -73,14 +74,13 @@ fun PermissionScreen(onPermissionResult: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
             Text(
-                text = "Přístup ke kalendáři",
+                text = L10n.str(R.string.perm_title),
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Aplikace čte a zapisuje události přímo do kalendářů v telefonu. " +
-                    "Synchronizaci s Googlem dělá Android sám, nic se neodesílá jinam.",
+                text = L10n.str(R.string.perm_text),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -89,9 +89,9 @@ fun PermissionScreen(onPermissionResult: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = if (permanentlyDenied) {
-                        "Oprávnění bylo zamítnuto. Povolte „Kalendář“ v nastavení aplikace."
+                        L10n.str(R.string.perm_denied_forever)
                     } else {
-                        "Bez oprávnění ke kalendáři aplikace nemůže fungovat."
+                        L10n.str(R.string.perm_denied)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
@@ -110,21 +110,21 @@ fun PermissionScreen(onPermissionResult: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Otevřít nastavení aplikace")
+                    Text(L10n.str(R.string.perm_open_settings))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { launcher.launch(CalendarRepository.REQUIRED_PERMISSIONS) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Zkusit znovu")
+                    Text(L10n.str(R.string.perm_retry))
                 }
             } else {
                 Button(
                     onClick = { launcher.launch(CalendarRepository.REQUIRED_PERMISSIONS) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Povolit přístup ke kalendáři")
+                    Text(L10n.str(R.string.perm_allow))
                 }
             }
         }

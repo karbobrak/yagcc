@@ -1,5 +1,7 @@
 package cz.kalendar.data
 
+import cz.kalendar.R
+import cz.kalendar.ui.L10n
 import android.Manifest
 import android.accounts.Account
 import android.content.ContentResolver
@@ -118,7 +120,13 @@ class CalendarRepository(context: Context) {
         val args = ids.map { it.toString() }.toTypedArray()
         val zone = ZoneId.systemDefault()
         val result = ArrayList<EventInstance>()
-        resolver.query(uri, INSTANCE_PROJECTION, selection, args, "${Instances.BEGIN} ASC")?.use { c ->
+        // EVENT_COLOR a ORIGINAL_ID nemusí znát každá implementace poskytovatele – pak bez nich.
+        val cursor = try {
+            resolver.query(uri, INSTANCE_PROJECTION + INSTANCE_EXTRA_PROJECTION, selection, args, "${Instances.BEGIN} ASC")
+        } catch (e: IllegalArgumentException) {
+            resolver.query(uri, INSTANCE_PROJECTION, selection, args, "${Instances.BEGIN} ASC")
+        }
+        cursor?.use { c ->
             while (c.moveToNext()) {
                 val begin = c.long(Instances.BEGIN)
                 val end = maxOf(c.long(Instances.END), begin)
@@ -133,6 +141,8 @@ class CalendarRepository(context: Context) {
                     end = end,
                     allDay = allDay,
                     color = c.int(Instances.DISPLAY_COLOR),
+                    ownColor = c.intOrNull(Instances.EVENT_COLOR)?.takeIf { it != 0 },
+                    seriesId = c.longOrNull(Instances.ORIGINAL_ID)?.takeIf { it > 0 } ?: c.long(Instances.EVENT_ID),
                     zone = zone,
                 )
             }
@@ -162,6 +172,7 @@ class CalendarRepository(context: Context) {
                     syncId = c.string(Events._SYNC_ID),
                     color = c.int(Events.DISPLAY_COLOR),
                     reminders = emptyList(),
+                    originalId = c.longOrNull(Events.ORIGINAL_ID)?.takeIf { it > 0 },
                 )
             }
         } ?: return@withContext null
@@ -176,7 +187,7 @@ class CalendarRepository(context: Context) {
             put(Events.DTEND, end)
         }
         val uri = resolver.insert(Events.CONTENT_URI, values)
-            ?: throw IllegalStateException("Poskytovatel kalendáře událost nepřijal")
+            ?: throw IllegalStateException(L10n.str(R.string.err_provider_rejected))
         val id = ContentUris.parseId(uri)
         writeReminders(id, draft.reminders)
         id
@@ -184,7 +195,7 @@ class CalendarRepository(context: Context) {
 
     /** U opakované události se mění celá série: místo DTEND se ukládá DURATION a RRULE zůstává. */
     suspend fun updateEvent(draft: EventDraft, isRecurring: Boolean) = withContext(Dispatchers.IO) {
-        val id = requireNotNull(draft.id) { "Chybí ID upravované události" }
+        val id = requireNotNull(draft.id) { "Missing id of the edited event" }
         val (start, end) = draft.toMillis()
         val values = commonValues(draft).apply {
             put(Events.DTSTART, start)
@@ -222,7 +233,7 @@ class CalendarRepository(context: Context) {
                 put(Events.STATUS, Events.STATUS_CANCELED)
             }
             resolver.insert(Uri.withAppendedPath(Events.CONTENT_EXCEPTION_URI, event.id.toString()), values)
-                ?: throw IllegalStateException("Výskyt se nepodařilo zrušit")
+                ?: throw IllegalStateException(L10n.str(R.string.err_occurrence_cancel))
         } else {
             val stamp = EXDATE_FORMAT.format(Instant.ofEpochMilli(instanceBegin).atOffset(ZoneOffset.UTC))
             val exdate = listOfNotNull(event.exdate?.takeIf { it.isNotBlank() }, stamp).joinToString(",")
@@ -236,7 +247,7 @@ class CalendarRepository(context: Context) {
                 put(Events.EVENT_TIMEZONE, event.timeZone ?: if (event.allDay) "UTC" else TimeZone.getDefault().id)
             }
             val updated = resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, event.id), values, null, null)
-            if (updated < 1) throw IllegalStateException("Výskyt se nepodařilo zrušit")
+            if (updated < 1) throw IllegalStateException(L10n.str(R.string.err_occurrence_cancel))
         }
         Unit
     }
@@ -363,6 +374,11 @@ class CalendarRepository(context: Context) {
             Instances.DISPLAY_COLOR,
         )
 
+        private val INSTANCE_EXTRA_PROJECTION = arrayOf(
+            Instances.EVENT_COLOR,
+            Instances.ORIGINAL_ID,
+        )
+
         private val EVENT_PROJECTION = arrayOf(
             Events._ID,
             Events.CALENDAR_ID,
@@ -378,6 +394,7 @@ class CalendarRepository(context: Context) {
             Events.EVENT_TIMEZONE,
             Events._SYNC_ID,
             Events.DISPLAY_COLOR,
+            Events.ORIGINAL_ID,
         )
     }
 }
@@ -404,6 +421,8 @@ internal fun buildInstance(
     end: Long,
     allDay: Boolean,
     color: Int,
+    ownColor: Int?,
+    seriesId: Long,
     zone: ZoneId,
 ): EventInstance {
     return if (allDay) {
@@ -411,7 +430,7 @@ internal fun buildInstance(
         val endExclusive = Instant.ofEpochMilli(end).atOffset(ZoneOffset.UTC).toLocalDate()
         val endDate = if (endExclusive.isAfter(startDate)) endExclusive.minusDays(1) else startDate
         EventInstance(
-            instanceId, eventId, calendarId, title, location, begin, end, true, color,
+            instanceId, eventId, calendarId, title, location, begin, end, true, color, ownColor, seriesId,
             startDate, endDate, startDate.atStartOfDay(), endDate.plusDays(1).atStartOfDay(),
         )
     } else {
@@ -423,7 +442,7 @@ internal fun buildInstance(
             startDateTime.toLocalDate()
         }
         EventInstance(
-            instanceId, eventId, calendarId, title, location, begin, end, false, color,
+            instanceId, eventId, calendarId, title, location, begin, end, false, color, ownColor, seriesId,
             startDateTime.toLocalDate(), endDate, startDateTime, endDateTime,
         )
     }
@@ -442,6 +461,11 @@ private fun Cursor.long(column: String): Long {
 private fun Cursor.longOrNull(column: String): Long? {
     val i = getColumnIndex(column)
     return if (i < 0 || isNull(i)) null else getLong(i)
+}
+
+private fun Cursor.intOrNull(column: String): Int? {
+    val i = getColumnIndex(column)
+    return if (i < 0 || isNull(i)) null else getInt(i)
 }
 
 private fun Cursor.int(column: String): Int {

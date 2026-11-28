@@ -1,5 +1,7 @@
 package cz.kalendar.data
 
+import cz.kalendar.R
+import cz.kalendar.ui.L10n
 import android.provider.CalendarContract
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -57,7 +59,12 @@ data class EventInstance(
     val begin: Long,
     val end: Long,
     val allDay: Boolean,
+    /** Barva k zobrazení (po uplatnění vlastních barev aplikace). */
     val color: Int,
+    /** Vlastní barva události z poskytovatele (EVENT_COLOR); null = barva kalendáře. */
+    val ownColor: Int?,
+    /** ID série: u výjimky z opakované události ORIGINAL_ID, jinak ID události. */
+    val seriesId: Long,
     /** První den výskytu v místním kalendáři. */
     val startDate: LocalDate,
     /** Poslední den výskytu (včetně). */
@@ -65,7 +72,7 @@ data class EventInstance(
     val startDateTime: LocalDateTime,
     val endDateTime: LocalDateTime,
 ) {
-    val displayTitle: String get() = title.ifBlank { "(Bez názvu)" }
+    val displayTitle: String get() = title.ifBlank { L10n.str(R.string.untitled) }
 
     /** Celodenní nebo alespoň 24 h dlouhá událost – zobrazuje se v pruhu celodenních událostí. */
     val spansDays: Boolean get() = allDay || end - begin >= DAY_MS
@@ -89,9 +96,15 @@ data class EventDetail(
     val syncId: String?,
     val color: Int,
     val reminders: List<Int>,
+    /** U výjimky z opakované události ID původní série. */
+    val originalId: Long? = null,
 ) {
     val isRecurring: Boolean get() = !rrule.isNullOrBlank()
-    val displayTitle: String get() = title.ifBlank { "(Bez názvu)" }
+
+    /** Patří událost do série (je opakovaná, nebo je upraveným výskytem série). */
+    val isPartOfSeries: Boolean get() = isRecurring || originalId != null
+    val seriesId: Long get() = originalId ?: id
+    val displayTitle: String get() = title.ifBlank { L10n.str(R.string.untitled) }
 }
 
 /** Rozpracovaná událost ve formuláři. */

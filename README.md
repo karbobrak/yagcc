@@ -1,4 +1,6 @@
-# Kalendář – oddělené Google účty
+# YAGCC – Yet Another Google Calendar Clone
+
+Kalendář s oddělenými Google účty.
 
 Osobní nativní Android aplikace kalendáře (Kotlin + Jetpack Compose, Material 3), která **striktně odděluje Google účty**
 přihlášené v telefonu. Jedním klepnutím v horní liště se přepne celý pohled jen na události vybraného účtu.
@@ -56,6 +58,12 @@ zachytí přes `ContentObserver` a sama se obnoví.
 - **CRUD událostí:** název, celodenní přepínač, začátek/konec, výběr pod-kalendáře (jen z aktivního účtu), místo,
   popis, připomenutí (10 min / 30 min / 1 h …).
 - Reálné barvy z `CALENDAR_COLOR` a `EVENT_COLOR`, světlý i tmavý režim.
+- **Vlastní barvy** (paleta v dialogu): celého kalendáře (ikona palety v bočním menu), jedné události,
+  jednoho výskytu i celé série opakované události (ikona palety v detailu události). Ukládají se jen v telefonu
+  (DataStore), na Google se neposílají. Priorita: výskyt › série › barva události z Googlu › kalendář.
+- **Jazyky:** angličtina (výchozí) a čeština podle jazyka telefonu; na Androidu 13+ lze jazyk aplikace
+  přepnout zvlášť v Nastavení › Aplikace › YAGCC › Jazyk.
+- Verze aplikace je vidět dole v bočním menu.
 - Obrazovka pro udělení oprávnění při prvním spuštění včetně ošetření zamítnutí.
 
 ## Technologie
@@ -88,13 +96,15 @@ kalendar/
     ├── build.gradle.kts, proguard-rules.pro
     └── src/main/
         ├── AndroidManifest.xml
-        ├── res/                         # ikona, téma, název aplikace
+        ├── res/                         # ikona, téma, texty (values = EN, values-cs = CZ)
         └── java/cz/kalendar/
             ├── MainActivity.kt
             ├── data/
             │   ├── Models.kt            # účet, kalendář, výskyt, detail, návrh události
             │   ├── CalendarRepository.kt# CalendarContract: čtení, CRUD, připomenutí, sync
-            │   └── SettingsRepository.kt# DataStore: poslední účet, skryté kalendáře, pohled
+            │   ├── SettingsRepository.kt# DataStore: poslední účet, skryté kalendáře, pohled, barvy
+            │   ├── ColorOverrides.kt    # vlastní barvy kalendářů, sérií a výskytů
+            │   └── SyncGuard.kt         # hlídání synchronizace (WorkManager)
             └── ui/
                 ├── CalendarViewModel.kt # stav (StateFlow), navigace, akce
                 ├── KalendarApp.kt       # kořen: oprávnění, přepínání obrazovek
@@ -106,6 +116,8 @@ kalendar/
                 ├── EventDetailScreen.kt
                 ├── EventEditorScreen.kt
                 ├── Common.kt            # formátování, barvy, pomocné funkce
+                ├── ColorPicker.kt       # dialog s paletou barev
+                ├── L10n.kt              # přeložené texty mimo Compose
                 └── theme/Theme.kt       # Material 3, světlý/tmavý, dynamické barvy
 ```
 
