@@ -28,6 +28,8 @@ data class AppSettings(
     val lastGuardFixAt: Long?,
     val lastGuardFixText: String?,
     val colors: ColorOverrides,
+    /** Naposledy zvolený pohled pro každý účet ([CalendarAccount.key]). */
+    val accountViewModes: Map<String, ViewMode>,
 )
 
 /** Trvalé uložení stavu aplikace (poslední účet, skryté pod-kalendáře, pohled). */
@@ -52,6 +54,13 @@ class SettingsRepository(context: Context) {
                     series = p[KEY_SERIES_COLORS].decodeColors { it.toLongOrNull() },
                     occurrences = p[KEY_OCCURRENCE_COLORS].decodeColors { it },
                 ),
+                accountViewModes = p[KEY_ACCOUNT_VIEW_MODES].orEmpty().mapNotNull { entry ->
+                    val sep = entry.lastIndexOf('=')
+                    if (sep <= 0) return@mapNotNull null
+                    val mode = ViewMode.entries.firstOrNull { it.name == entry.substring(sep + 1) }
+                        ?: return@mapNotNull null
+                    entry.substring(0, sep) to mode
+                }.toMap(),
             )
         }
 
@@ -86,8 +95,11 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[KEY_INCLUDE_LOCAL] = include }
     }
 
-    suspend fun setViewMode(mode: ViewMode) {
-        dataStore.edit { it[KEY_VIEW_MODE] = mode.name }
+    suspend fun setViewMode(mode: ViewMode, accountViewModes: Map<String, ViewMode>) {
+        dataStore.edit {
+            it[KEY_VIEW_MODE] = mode.name
+            it[KEY_ACCOUNT_VIEW_MODES] = accountViewModes.mapTo(HashSet()) { (key, m) -> "$key=${m.name}" }
+        }
     }
 
     private companion object {
@@ -95,6 +107,7 @@ class SettingsRepository(context: Context) {
         val KEY_HIDDEN_CALENDARS = stringSetPreferencesKey("hidden_calendars")
         val KEY_INCLUDE_LOCAL = booleanPreferencesKey("include_local_accounts")
         val KEY_VIEW_MODE = stringPreferencesKey("view_mode")
+        val KEY_ACCOUNT_VIEW_MODES = stringSetPreferencesKey("account_view_modes")
         val KEY_GUARDED_CALENDARS = stringSetPreferencesKey("guarded_calendars")
         val KEY_GUARD_FIX_AT = longPreferencesKey("guard_fix_at")
         val KEY_GUARD_FIX_TEXT = stringPreferencesKey("guard_fix_text")

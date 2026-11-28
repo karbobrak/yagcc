@@ -63,6 +63,7 @@ zachytí přes `ContentObserver` a sama se obnoví.
   (DataStore), na Google se neposílají. Priorita: výskyt › série › barva události z Googlu › kalendář.
 - **Jazyky:** angličtina (výchozí) a čeština podle jazyka telefonu; na Androidu 13+ lze jazyk aplikace
   přepnout zvlášť v Nastavení › Aplikace › YAGCC › Jazyk.
+- Každý účet si pamatuje svůj pohled (měsíc / týden / den / rozvrh); rozkliknutí dne v měsíci je jen dočasné.
 - Verze aplikace je vidět dole v bočním menu.
 - Obrazovka pro udělení oprávnění při prvním spuštění včetně ošetření zamítnutí.
 

@@ -124,6 +124,8 @@ private data class InternalState(
     val hiddenCalendarIds: Set<Long> = emptySet(),
     val includeLocal: Boolean = false,
     val viewMode: ViewMode = ViewMode.MONTH,
+    /** Zapamatovaný pohled pro každý účet. */
+    val accountViewModes: Map<String, ViewMode> = emptyMap(),
     val selectedDate: LocalDate = LocalDate.now(),
     val guardedKeys: Set<String> = emptySet(),
     val lastGuardFix: String? = null,
@@ -166,7 +168,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     activeAccountKey = saved.lastAccountKey,
                     hiddenCalendarIds = saved.hiddenCalendarIds,
                     includeLocal = saved.includeLocalAccounts,
-                    viewMode = saved.viewMode,
+                    viewMode = saved.lastAccountKey?.let { saved.accountViewModes[it] } ?: saved.viewMode,
+                    accountViewModes = saved.accountViewModes,
                     colors = saved.colors,
                 )
             }
@@ -424,13 +427,26 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     // region Akce hlavní obrazovky
 
     fun selectAccount(account: CalendarAccount) {
-        state.update { it.copy(activeAccountKey = account.key) }
+        // Každý účet má svůj zapamatovaný pohled; účet bez něj převezme ten aktuální.
+        state.update { it.copy(activeAccountKey = account.key, viewMode = it.accountViewModes[account.key] ?: it.viewMode) }
         viewModelScope.launch { settingsRepo.setLastAccount(account.key) }
     }
 
-    fun setViewMode(mode: ViewMode) {
-        state.update { it.copy(viewMode = mode) }
-        viewModelScope.launch { settingsRepo.setViewMode(mode) }
+    /** Změní pohled; s [remember] = true si ho zapamatuje pro aktivní účet. */
+    fun setViewMode(mode: ViewMode, remember: Boolean = true) {
+        if (!remember) {
+            state.update { it.copy(viewMode = mode) }
+            return
+        }
+        val accountKey = uiState.value.activeAccount?.key
+        state.update { s ->
+            s.copy(
+                viewMode = mode,
+                accountViewModes = if (accountKey == null) s.accountViewModes else s.accountViewModes + (accountKey to mode),
+            )
+        }
+        val modes = state.value.accountViewModes
+        viewModelScope.launch { settingsRepo.setViewMode(mode, modes) }
     }
 
     fun selectDate(date: LocalDate) {
@@ -443,7 +459,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
 
     fun openDayView(date: LocalDate) {
         selectDate(date)
-        setViewMode(ViewMode.DAY)
+        // Rozkliknutí dne je jen dočasný pohled, zapamatovaný pohled účtu nemění.
+        setViewMode(ViewMode.DAY, remember = false)
     }
 
     /** Měsíční pager se ustálil na měsíci [month]. */
